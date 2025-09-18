@@ -1,0 +1,815 @@
+using Moq;
+using Xunit;
+using Taproom.Models;
+using Taproom.Services;
+using Taproom.Repositories;
+
+namespace Taproom.Tests.Unit;
+
+public class RateLimitServiceTests
+{
+    private readonly Mock<IRateLimitRepository> _mockRateLimitRepository;
+    private readonly RateLimitService _rateLimitService;
+
+    private const string ValidUserId = "test-user-123";
+    private const string ValidContent = "Test message content";
+    private const string DuplicateContent = "Duplicate message";
+    private const int DefaultMaxTokens = 5;
+    private const int DefaultWindowSeconds = 10;
+    private const int DefaultDuplicateThreshold = 3;
+
+    public RateLimitServiceTests()
+    {
+        _mockRateLimitRepository = new Mock<IRateLimitRepository>();
+        _rateLimitService = new RateLimitService(_mockRateLimitRepository.Object);
+    }
+
+    #region CheckRateLimitAsync Tests
+
+    [Fact]
+    public async Task CheckRateLimitAsync_WithValidUserId_ReturnsFalseWhenNotLimited()
+    {
+        // Arrange
+        _mockRateLimitRepository.Setup(x => x.IsRateLimitedAsync(ValidUserId))
+            .ReturnsAsync(false);
+
+        // Act
+        var result = await _rateLimitService.CheckRateLimitAsync(ValidUserId);
+
+        // Assert
+        Assert.False(result);
+        _mockRateLimitRepository.Verify(x => x.IsRateLimitedAsync(ValidUserId), Times.Once);
+    }
+
+    [Fact]
+    public async Task CheckRateLimitAsync_WithValidUserId_ReturnsTrueWhenLimited()
+    {
+        // Arrange
+        _mockRateLimitRepository.Setup(x => x.IsRateLimitedAsync(ValidUserId))
+            .ReturnsAsync(true);
+
+        // Act
+        var result = await _rateLimitService.CheckRateLimitAsync(ValidUserId);
+
+        // Assert
+        Assert.True(result);
+        _mockRateLimitRepository.Verify(x => x.IsRateLimitedAsync(ValidUserId), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task CheckRateLimitAsync_WithInvalidUserId_ThrowsArgumentException(string? userId)
+    {
+        // Act & Assert
+        var exception = await Assert.ThrowsAsync<ArgumentException>(
+            () => _rateLimitService.CheckRateLimitAsync(userId!));
+
+        Assert.Contains("User ID is required", exception.Message);
+        Assert.Equal("userId", exception.ParamName);
+    }
+
+    [Fact]
+    public async Task CheckRateLimitAsync_WhenRepositoryThrowsException_PropagatesException()
+    {
+        // Arrange
+        var expectedException = new InvalidOperationException("Repository error");
+        _mockRateLimitRepository.Setup(x => x.IsRateLimitedAsync(ValidUserId))
+            .ThrowsAsync(expectedException);
+
+        // Act & Assert
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _rateLimitService.CheckRateLimitAsync(ValidUserId));
+
+        Assert.Equal("Repository error", exception.Message);
+    }
+
+    #endregion
+
+    #region ConsumeTokenAsync Tests
+
+    [Fact]
+    public async Task ConsumeTokenAsync_WithValidInput_ReturnsTrueWhenTokenAvailable()
+    {
+        // Arrange
+        _mockRateLimitRepository.Setup(x => x.ConsumeTokenAsync(ValidUserId))
+            .ReturnsAsync(true);
+
+        // Act
+        var result = await _rateLimitService.ConsumeTokenAsync(ValidUserId);
+
+        // Assert
+        Assert.True(result);
+        _mockRateLimitRepository.Verify(x => x.ConsumeTokenAsync(ValidUserId), Times.Once);
+    }
+
+    [Fact]
+    public async Task ConsumeTokenAsync_WithValidInput_ReturnsFalseWhenTokenNotAvailable()
+    {
+        // Arrange
+        _mockRateLimitRepository.Setup(x => x.ConsumeTokenAsync(ValidUserId))
+            .ReturnsAsync(false);
+
+        // Act
+        var result = await _rateLimitService.ConsumeTokenAsync(ValidUserId);
+
+        // Assert
+        Assert.False(result);
+        _mockRateLimitRepository.Verify(x => x.ConsumeTokenAsync(ValidUserId), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task ConsumeTokenAsync_WithInvalidUserId_ThrowsArgumentException(string? userId)
+    {
+        // Act & Assert
+        var exception = await Assert.ThrowsAsync<ArgumentException>(
+            () => _rateLimitService.ConsumeTokenAsync(userId!));
+
+        Assert.Contains("User ID is required", exception.Message);
+        Assert.Equal("userId", exception.ParamName);
+    }
+
+    [Fact]
+    public async Task ConsumeTokenAsync_WhenRepositoryThrowsException_PropagatesException()
+    {
+        // Arrange
+        var expectedException = new InvalidOperationException("Token consumption failed");
+        _mockRateLimitRepository.Setup(x => x.ConsumeTokenAsync(ValidUserId))
+            .ThrowsAsync(expectedException);
+
+        // Act & Assert
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _rateLimitService.ConsumeTokenAsync(ValidUserId));
+
+        Assert.Equal("Token consumption failed", exception.Message);
+    }
+
+    #endregion
+
+    #region IsDuplicateMessageAsync Tests
+
+    [Fact]
+    public async Task IsDuplicateMessageAsync_WithValidInput_ReturnsFalseWhenNotDuplicate()
+    {
+        // Arrange
+        _mockRateLimitRepository.Setup(x => x.IsDuplicateMessageAsync(ValidUserId, ValidContent, DefaultDuplicateThreshold))
+            .ReturnsAsync(false);
+
+        // Act
+        var result = await _rateLimitService.IsDuplicateMessageAsync(ValidUserId, ValidContent);
+
+        // Assert
+        Assert.False(result);
+        _mockRateLimitRepository.Verify(x => x.IsDuplicateMessageAsync(ValidUserId, ValidContent, DefaultDuplicateThreshold), Times.Once);
+    }
+
+    [Fact]
+    public async Task IsDuplicateMessageAsync_WithValidInput_ReturnsTrueWhenDuplicate()
+    {
+        // Arrange
+        _mockRateLimitRepository.Setup(x => x.IsDuplicateMessageAsync(ValidUserId, DuplicateContent, DefaultDuplicateThreshold))
+            .ReturnsAsync(true);
+
+        // Act
+        var result = await _rateLimitService.IsDuplicateMessageAsync(ValidUserId, DuplicateContent);
+
+        // Assert
+        Assert.True(result);
+        _mockRateLimitRepository.Verify(x => x.IsDuplicateMessageAsync(ValidUserId, DuplicateContent, DefaultDuplicateThreshold), Times.Once);
+    }
+
+    [Fact]
+    public async Task IsDuplicateMessageAsync_WithCustomThreshold_PassesThresholdToRepository()
+    {
+        // Arrange
+        const int customThreshold = 5;
+        _mockRateLimitRepository.Setup(x => x.IsDuplicateMessageAsync(ValidUserId, ValidContent, customThreshold))
+            .ReturnsAsync(false);
+
+        // Act
+        var result = await _rateLimitService.IsDuplicateMessageAsync(ValidUserId, ValidContent, customThreshold);
+
+        // Assert
+        Assert.False(result);
+        _mockRateLimitRepository.Verify(x => x.IsDuplicateMessageAsync(ValidUserId, ValidContent, customThreshold), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(null, ValidContent)]
+    [InlineData("", ValidContent)]
+    [InlineData("   ", ValidContent)]
+    [InlineData(ValidUserId, null)]
+    [InlineData(ValidUserId, "")]
+    [InlineData(ValidUserId, "   ")]
+    public async Task IsDuplicateMessageAsync_WithInvalidInput_ThrowsArgumentException(string? userId, string? content)
+    {
+        // Act & Assert
+        var exception = await Assert.ThrowsAsync<ArgumentException>(
+            () => _rateLimitService.IsDuplicateMessageAsync(userId!, content!));
+
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            Assert.Contains("User ID is required", exception.Message);
+            Assert.Equal("userId", exception.ParamName);
+        }
+        else
+        {
+            Assert.Contains("Content is required", exception.Message);
+            Assert.Equal("content", exception.ParamName);
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(-5)]
+    public async Task IsDuplicateMessageAsync_WithInvalidThreshold_ThrowsArgumentException(int threshold)
+    {
+        // Act & Assert
+        var exception = await Assert.ThrowsAsync<ArgumentException>(
+            () => _rateLimitService.IsDuplicateMessageAsync(ValidUserId, ValidContent, threshold));
+
+        Assert.Contains("Threshold must be greater than 0", exception.Message);
+        Assert.Equal("threshold", exception.ParamName);
+    }
+
+    [Fact]
+    public async Task IsDuplicateMessageAsync_WhenRepositoryThrowsException_PropagatesException()
+    {
+        // Arrange
+        var expectedException = new InvalidOperationException("Duplicate check failed");
+        _mockRateLimitRepository.Setup(x => x.IsDuplicateMessageAsync(ValidUserId, ValidContent, DefaultDuplicateThreshold))
+            .ThrowsAsync(expectedException);
+
+        // Act & Assert
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _rateLimitService.IsDuplicateMessageAsync(ValidUserId, ValidContent));
+
+        Assert.Equal("Duplicate check failed", exception.Message);
+    }
+
+    #endregion
+
+    #region TrackMessageAsync Tests
+
+    [Fact]
+    public async Task TrackMessageAsync_WithValidInput_CallsIncrementDuplicateCount()
+    {
+        // Arrange
+        _mockRateLimitRepository.Setup(x => x.IncrementDuplicateCountAsync(ValidUserId, ValidContent))
+            .Returns(Task.CompletedTask);
+
+        // Act
+        await _rateLimitService.TrackMessageAsync(ValidUserId, ValidContent);
+
+        // Assert
+        _mockRateLimitRepository.Verify(x => x.IncrementDuplicateCountAsync(ValidUserId, ValidContent), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(null, ValidContent)]
+    [InlineData("", ValidContent)]
+    [InlineData("   ", ValidContent)]
+    [InlineData(ValidUserId, null)]
+    [InlineData(ValidUserId, "")]
+    [InlineData(ValidUserId, "   ")]
+    public async Task TrackMessageAsync_WithInvalidInput_ThrowsArgumentException(string? userId, string? content)
+    {
+        // Act & Assert
+        var exception = await Assert.ThrowsAsync<ArgumentException>(
+            () => _rateLimitService.TrackMessageAsync(userId!, content!));
+
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            Assert.Contains("User ID is required", exception.Message);
+            Assert.Equal("userId", exception.ParamName);
+        }
+        else
+        {
+            Assert.Contains("Content is required", exception.Message);
+            Assert.Equal("content", exception.ParamName);
+        }
+    }
+
+    [Fact]
+    public async Task TrackMessageAsync_WhenRepositoryThrowsException_PropagatesException()
+    {
+        // Arrange
+        var expectedException = new InvalidOperationException("Tracking failed");
+        _mockRateLimitRepository.Setup(x => x.IncrementDuplicateCountAsync(ValidUserId, ValidContent))
+            .ThrowsAsync(expectedException);
+
+        // Act & Assert
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _rateLimitService.TrackMessageAsync(ValidUserId, ValidContent));
+
+        Assert.Equal("Tracking failed", exception.Message);
+    }
+
+    #endregion
+
+    #region GetRateLimitInfoAsync Tests
+
+    [Fact]
+    public async Task GetRateLimitInfoAsync_WithValidUserId_ReturnsRateLimitInfo()
+    {
+        // Arrange
+        var expectedRateLimitInfo = new RateLimitInfo
+        {
+            UserId = ValidUserId,
+            TokenCount = 3,
+            LastRefill = DateTime.UtcNow.AddSeconds(-5),
+            RecentMessages = new List<DateTime> { DateTime.UtcNow.AddSeconds(-2) },
+            DuplicateCount = new Dictionary<string, int> { { "test", 1 } }
+        };
+
+        _mockRateLimitRepository.Setup(x => x.GetRateLimitInfoAsync(ValidUserId))
+            .ReturnsAsync(expectedRateLimitInfo);
+
+        // Act
+        var result = await _rateLimitService.GetRateLimitInfoAsync(ValidUserId);
+
+        // Assert
+        Assert.NotNull(result);
+        Assert.Equal(expectedRateLimitInfo.UserId, result.UserId);
+        Assert.Equal(expectedRateLimitInfo.TokenCount, result.TokenCount);
+        Assert.Equal(expectedRateLimitInfo.LastRefill, result.LastRefill);
+        Assert.Equal(expectedRateLimitInfo.RecentMessages, result.RecentMessages);
+        Assert.Equal(expectedRateLimitInfo.DuplicateCount, result.DuplicateCount);
+
+        _mockRateLimitRepository.Verify(x => x.GetRateLimitInfoAsync(ValidUserId), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task GetRateLimitInfoAsync_WithInvalidUserId_ThrowsArgumentException(string? userId)
+    {
+        // Act & Assert
+        var exception = await Assert.ThrowsAsync<ArgumentException>(
+            () => _rateLimitService.GetRateLimitInfoAsync(userId!));
+
+        Assert.Contains("User ID is required", exception.Message);
+        Assert.Equal("userId", exception.ParamName);
+    }
+
+    [Fact]
+    public async Task GetRateLimitInfoAsync_WhenRepositoryThrowsException_PropagatesException()
+    {
+        // Arrange
+        var expectedException = new InvalidOperationException("Failed to get rate limit info");
+        _mockRateLimitRepository.Setup(x => x.GetRateLimitInfoAsync(ValidUserId))
+            .ThrowsAsync(expectedException);
+
+        // Act & Assert
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _rateLimitService.GetRateLimitInfoAsync(ValidUserId));
+
+        Assert.Equal("Failed to get rate limit info", exception.Message);
+    }
+
+    #endregion
+
+    #region RefillTokensAsync Tests
+
+    [Fact]
+    public async Task RefillTokensAsync_WithValidUserId_CallsRepositoryRefillTokens()
+    {
+        // Arrange
+        _mockRateLimitRepository.Setup(x => x.RefillTokensAsync(ValidUserId))
+            .Returns(Task.CompletedTask);
+
+        // Act
+        await _rateLimitService.RefillTokensAsync(ValidUserId);
+
+        // Assert
+        _mockRateLimitRepository.Verify(x => x.RefillTokensAsync(ValidUserId), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task RefillTokensAsync_WithInvalidUserId_ThrowsArgumentException(string? userId)
+    {
+        // Act & Assert
+        var exception = await Assert.ThrowsAsync<ArgumentException>(
+            () => _rateLimitService.RefillTokensAsync(userId!));
+
+        Assert.Contains("User ID is required", exception.Message);
+        Assert.Equal("userId", exception.ParamName);
+    }
+
+    [Fact]
+    public async Task RefillTokensAsync_WhenRepositoryThrowsException_PropagatesException()
+    {
+        // Arrange
+        var expectedException = new InvalidOperationException("Refill failed");
+        _mockRateLimitRepository.Setup(x => x.RefillTokensAsync(ValidUserId))
+            .ThrowsAsync(expectedException);
+
+        // Act & Assert
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _rateLimitService.RefillTokensAsync(ValidUserId));
+
+        Assert.Equal("Refill failed", exception.Message);
+    }
+
+    #endregion
+
+    #region Integration Scenarios Tests
+
+    [Fact]
+    public async Task RateLimitingFlow_WithValidUser_FollowsExpectedSequence()
+    {
+        // Arrange
+        var callOrder = new List<string>();
+
+        _mockRateLimitRepository.Setup(x => x.IsRateLimitedAsync(ValidUserId))
+            .Callback(() => callOrder.Add("CheckRateLimit"))
+            .ReturnsAsync(false);
+
+        _mockRateLimitRepository.Setup(x => x.IsDuplicateMessageAsync(ValidUserId, ValidContent, DefaultDuplicateThreshold))
+            .Callback(() => callOrder.Add("CheckDuplicate"))
+            .ReturnsAsync(false);
+
+        _mockRateLimitRepository.Setup(x => x.ConsumeTokenAsync(ValidUserId))
+            .Callback(() => callOrder.Add("ConsumeToken"))
+            .ReturnsAsync(true);
+
+        _mockRateLimitRepository.Setup(x => x.IncrementDuplicateCountAsync(ValidUserId, ValidContent))
+            .Callback(() => callOrder.Add("TrackMessage"));
+
+        // Act - Simulate typical message sending flow
+        var isRateLimited = await _rateLimitService.CheckRateLimitAsync(ValidUserId);
+        var isDuplicate = await _rateLimitService.IsDuplicateMessageAsync(ValidUserId, ValidContent);
+        var tokenConsumed = await _rateLimitService.ConsumeTokenAsync(ValidUserId);
+        await _rateLimitService.TrackMessageAsync(ValidUserId, ValidContent);
+
+        // Assert
+        Assert.False(isRateLimited);
+        Assert.False(isDuplicate);
+        Assert.True(tokenConsumed);
+
+        var expectedOrder = new[] { "CheckRateLimit", "CheckDuplicate", "ConsumeToken", "TrackMessage" };
+        Assert.Equal(expectedOrder, callOrder);
+    }
+
+    [Fact]
+    public async Task RateLimitingFlow_WhenRateLimited_StopsAtRateLimitCheck()
+    {
+        // Arrange
+        _mockRateLimitRepository.Setup(x => x.IsRateLimitedAsync(ValidUserId))
+            .ReturnsAsync(true);
+
+        // Act
+        var isRateLimited = await _rateLimitService.CheckRateLimitAsync(ValidUserId);
+
+        // Assert
+        Assert.True(isRateLimited);
+
+        // Verify subsequent operations are not called in typical flow
+        _mockRateLimitRepository.Verify(x => x.IsDuplicateMessageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>()), Times.Never);
+        _mockRateLimitRepository.Verify(x => x.ConsumeTokenAsync(It.IsAny<string>()), Times.Never);
+        _mockRateLimitRepository.Verify(x => x.IncrementDuplicateCountAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task RateLimitingFlow_WhenDuplicate_StopsAtDuplicateCheck()
+    {
+        // Arrange
+        _mockRateLimitRepository.Setup(x => x.IsRateLimitedAsync(ValidUserId))
+            .ReturnsAsync(false);
+        _mockRateLimitRepository.Setup(x => x.IsDuplicateMessageAsync(ValidUserId, ValidContent, DefaultDuplicateThreshold))
+            .ReturnsAsync(true);
+
+        // Act
+        var isRateLimited = await _rateLimitService.CheckRateLimitAsync(ValidUserId);
+        var isDuplicate = await _rateLimitService.IsDuplicateMessageAsync(ValidUserId, ValidContent);
+
+        // Assert
+        Assert.False(isRateLimited);
+        Assert.True(isDuplicate);
+
+        // Verify subsequent operations are not called in typical flow
+        _mockRateLimitRepository.Verify(x => x.ConsumeTokenAsync(It.IsAny<string>()), Times.Never);
+        _mockRateLimitRepository.Verify(x => x.IncrementDuplicateCountAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    #endregion
+
+    #region Edge Cases and Boundary Tests
+
+    [Fact]
+    public async Task ConsumeTokenAsync_WithConcurrentCalls_EachCallGoesToRepository()
+    {
+        // Arrange
+        var tasks = new List<Task<bool>>();
+        _mockRateLimitRepository.Setup(x => x.ConsumeTokenAsync(ValidUserId))
+            .ReturnsAsync(true);
+
+        // Act - Simulate concurrent token consumption
+        for (int i = 0; i < 5; i++)
+        {
+            tasks.Add(_rateLimitService.ConsumeTokenAsync(ValidUserId));
+        }
+
+        var results = await Task.WhenAll(tasks);
+
+        // Assert
+        Assert.All(results, result => Assert.True(result));
+        _mockRateLimitRepository.Verify(x => x.ConsumeTokenAsync(ValidUserId), Times.Exactly(5));
+    }
+
+    [Fact]
+    public async Task IsDuplicateMessageAsync_WithSpecialCharacters_HandlesCorrectly()
+    {
+        // Arrange
+        const string specialContent = "Special chars: !@#$%^&*()_+-={}[]|\\:;\"'<>?,./`~😀🎉";
+        _mockRateLimitRepository.Setup(x => x.IsDuplicateMessageAsync(ValidUserId, specialContent, DefaultDuplicateThreshold))
+            .ReturnsAsync(false);
+
+        // Act
+        var result = await _rateLimitService.IsDuplicateMessageAsync(ValidUserId, specialContent);
+
+        // Assert
+        Assert.False(result);
+        _mockRateLimitRepository.Verify(x => x.IsDuplicateMessageAsync(ValidUserId, specialContent, DefaultDuplicateThreshold), Times.Once);
+    }
+
+    [Fact]
+    public async Task IsDuplicateMessageAsync_WithUnicodeContent_HandlesCorrectly()
+    {
+        // Arrange
+        const string unicodeContent = "こんにちは 世界! 🌍 Здравствуй мир! العالم مرحبا";
+        _mockRateLimitRepository.Setup(x => x.IsDuplicateMessageAsync(ValidUserId, unicodeContent, DefaultDuplicateThreshold))
+            .ReturnsAsync(false);
+
+        // Act
+        var result = await _rateLimitService.IsDuplicateMessageAsync(ValidUserId, unicodeContent);
+
+        // Assert
+        Assert.False(result);
+        _mockRateLimitRepository.Verify(x => x.IsDuplicateMessageAsync(ValidUserId, unicodeContent, DefaultDuplicateThreshold), Times.Once);
+    }
+
+    [Fact]
+    public async Task IsDuplicateMessageAsync_WithMaxLengthContent_HandlesCorrectly()
+    {
+        // Arrange
+        var maxLengthContent = new string('a', 500); // Max message length
+        _mockRateLimitRepository.Setup(x => x.IsDuplicateMessageAsync(ValidUserId, maxLengthContent, DefaultDuplicateThreshold))
+            .ReturnsAsync(false);
+
+        // Act
+        var result = await _rateLimitService.IsDuplicateMessageAsync(ValidUserId, maxLengthContent);
+
+        // Assert
+        Assert.False(result);
+        _mockRateLimitRepository.Verify(x => x.IsDuplicateMessageAsync(ValidUserId, maxLengthContent, DefaultDuplicateThreshold), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(5)]
+    [InlineData(10)]
+    [InlineData(100)]
+    public async Task IsDuplicateMessageAsync_WithVariousValidThresholds_PassesToRepository(int threshold)
+    {
+        // Arrange
+        _mockRateLimitRepository.Setup(x => x.IsDuplicateMessageAsync(ValidUserId, ValidContent, threshold))
+            .ReturnsAsync(false);
+
+        // Act
+        var result = await _rateLimitService.IsDuplicateMessageAsync(ValidUserId, ValidContent, threshold);
+
+        // Assert
+        Assert.False(result);
+        _mockRateLimitRepository.Verify(x => x.IsDuplicateMessageAsync(ValidUserId, ValidContent, threshold), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetRateLimitInfoAsync_WithNewUser_ReturnsDefaultInitializedInfo()
+    {
+        // Arrange
+        var defaultRateLimitInfo = new RateLimitInfo
+        {
+            UserId = ValidUserId,
+            TokenCount = DefaultMaxTokens,
+            LastRefill = DateTime.UtcNow,
+            RecentMessages = new List<DateTime>(),
+            DuplicateCount = new Dictionary<string, int>()
+        };
+
+        _mockRateLimitRepository.Setup(x => x.GetRateLimitInfoAsync(ValidUserId))
+            .ReturnsAsync(defaultRateLimitInfo);
+
+        // Act
+        var result = await _rateLimitService.GetRateLimitInfoAsync(ValidUserId);
+
+        // Assert
+        Assert.NotNull(result);
+        Assert.Equal(ValidUserId, result.UserId);
+        Assert.Equal(DefaultMaxTokens, result.TokenCount);
+        Assert.Empty(result.RecentMessages);
+        Assert.Empty(result.DuplicateCount);
+    }
+
+    [Fact]
+    public async Task RefillTokensAsync_WithMultipleConcurrentCalls_EachCallGoesToRepository()
+    {
+        // Arrange
+        var tasks = new List<Task>();
+        _mockRateLimitRepository.Setup(x => x.RefillTokensAsync(ValidUserId))
+            .Returns(Task.CompletedTask);
+
+        // Act - Simulate concurrent refill calls
+        for (int i = 0; i < 3; i++)
+        {
+            tasks.Add(_rateLimitService.RefillTokensAsync(ValidUserId));
+        }
+
+        await Task.WhenAll(tasks);
+
+        // Assert
+        _mockRateLimitRepository.Verify(x => x.RefillTokensAsync(ValidUserId), Times.Exactly(3));
+    }
+
+    #endregion
+
+    #region Token Bucket Algorithm Simulation Tests
+
+    [Fact]
+    public async Task TokenBucketFlow_SimulateTokenConsumptionAndRefill()
+    {
+        // Arrange - Simulate token bucket behavior through mocked repository responses
+        var sequence = new MockSequence();
+
+        // Initial check - user has tokens
+        _mockRateLimitRepository.InSequence(sequence)
+            .Setup(x => x.IsRateLimitedAsync(ValidUserId))
+            .ReturnsAsync(false);
+
+        // Consume tokens successfully multiple times
+        for (int i = 0; i < DefaultMaxTokens; i++)
+        {
+            _mockRateLimitRepository.InSequence(sequence)
+                .Setup(x => x.ConsumeTokenAsync(ValidUserId))
+                .ReturnsAsync(true);
+        }
+
+        // After consuming all tokens, should be rate limited
+        _mockRateLimitRepository.InSequence(sequence)
+            .Setup(x => x.IsRateLimitedAsync(ValidUserId))
+            .ReturnsAsync(true);
+
+        // Attempt to consume when no tokens available
+        _mockRateLimitRepository.InSequence(sequence)
+            .Setup(x => x.ConsumeTokenAsync(ValidUserId))
+            .ReturnsAsync(false);
+
+        // After refill, should not be rate limited
+        _mockRateLimitRepository.InSequence(sequence)
+            .Setup(x => x.RefillTokensAsync(ValidUserId))
+            .Returns(Task.CompletedTask);
+
+        _mockRateLimitRepository.InSequence(sequence)
+            .Setup(x => x.IsRateLimitedAsync(ValidUserId))
+            .ReturnsAsync(false);
+
+        // Act & Assert - Simulate the flow
+        Assert.False(await _rateLimitService.CheckRateLimitAsync(ValidUserId));
+
+        // Consume all tokens
+        for (int i = 0; i < DefaultMaxTokens; i++)
+        {
+            Assert.True(await _rateLimitService.ConsumeTokenAsync(ValidUserId));
+        }
+
+        // Should now be rate limited
+        Assert.True(await _rateLimitService.CheckRateLimitAsync(ValidUserId));
+
+        // Cannot consume more tokens
+        Assert.False(await _rateLimitService.ConsumeTokenAsync(ValidUserId));
+
+        // Refill tokens
+        await _rateLimitService.RefillTokensAsync(ValidUserId);
+
+        // Should no longer be rate limited
+        Assert.False(await _rateLimitService.CheckRateLimitAsync(ValidUserId));
+    }
+
+    [Fact]
+    public async Task DuplicateDetectionFlow_SimulateThresholdReaching()
+    {
+        // Arrange - Simulate duplicate detection behavior
+        var sequence = new MockSequence();
+
+        // First few messages are not duplicates
+        for (int i = 0; i < DefaultDuplicateThreshold - 1; i++)
+        {
+            _mockRateLimitRepository.InSequence(sequence)
+                .Setup(x => x.IsDuplicateMessageAsync(ValidUserId, DuplicateContent, DefaultDuplicateThreshold))
+                .ReturnsAsync(false);
+
+            _mockRateLimitRepository.InSequence(sequence)
+                .Setup(x => x.IncrementDuplicateCountAsync(ValidUserId, DuplicateContent))
+                .Returns(Task.CompletedTask);
+        }
+
+        // After threshold is reached, message is detected as duplicate
+        _mockRateLimitRepository.InSequence(sequence)
+            .Setup(x => x.IsDuplicateMessageAsync(ValidUserId, DuplicateContent, DefaultDuplicateThreshold))
+            .ReturnsAsync(true);
+
+        // Act & Assert - Simulate the flow
+        // Send messages below threshold
+        for (int i = 0; i < DefaultDuplicateThreshold - 1; i++)
+        {
+            Assert.False(await _rateLimitService.IsDuplicateMessageAsync(ValidUserId, DuplicateContent));
+            await _rateLimitService.TrackMessageAsync(ValidUserId, DuplicateContent);
+        }
+
+        // At threshold, should be detected as duplicate
+        Assert.True(await _rateLimitService.IsDuplicateMessageAsync(ValidUserId, DuplicateContent));
+    }
+
+    #endregion
+
+    #region Performance and Load Tests
+
+    [Fact]
+    public async Task MultipleUsers_ConcurrentRateLimitChecks_HandledCorrectly()
+    {
+        // Arrange
+        var userIds = Enumerable.Range(1, 10).Select(i => $"user-{i}").ToList();
+        var tasks = new List<Task<bool>>();
+
+        foreach (var userId in userIds)
+        {
+            _mockRateLimitRepository.Setup(x => x.IsRateLimitedAsync(userId))
+                .ReturnsAsync(false);
+        }
+
+        // Act - Concurrent rate limit checks for multiple users
+        foreach (var userId in userIds)
+        {
+            tasks.Add(_rateLimitService.CheckRateLimitAsync(userId));
+        }
+
+        var results = await Task.WhenAll(tasks);
+
+        // Assert
+        Assert.All(results, result => Assert.False(result));
+        foreach (var userId in userIds)
+        {
+            _mockRateLimitRepository.Verify(x => x.IsRateLimitedAsync(userId), Times.Once);
+        }
+    }
+
+    [Fact]
+    public async Task HighFrequencyOperations_MaintainCorrectBehavior()
+    {
+        // Arrange
+        const int operationCount = 100;
+        var tasks = new List<Task>();
+
+        _mockRateLimitRepository.Setup(x => x.IsRateLimitedAsync(ValidUserId))
+            .ReturnsAsync(false);
+        _mockRateLimitRepository.Setup(x => x.ConsumeTokenAsync(ValidUserId))
+            .ReturnsAsync(true);
+        _mockRateLimitRepository.Setup(x => x.IsDuplicateMessageAsync(ValidUserId, It.IsAny<string>(), DefaultDuplicateThreshold))
+            .ReturnsAsync(false);
+        _mockRateLimitRepository.Setup(x => x.IncrementDuplicateCountAsync(ValidUserId, It.IsAny<string>()))
+            .Returns(Task.CompletedTask);
+
+        // Act - High frequency operations
+        for (int i = 0; i < operationCount; i++)
+        {
+            var messageContent = $"Message {i}";
+            tasks.Add(Task.Run(async () =>
+            {
+                await _rateLimitService.CheckRateLimitAsync(ValidUserId);
+                await _rateLimitService.IsDuplicateMessageAsync(ValidUserId, messageContent);
+                await _rateLimitService.ConsumeTokenAsync(ValidUserId);
+                await _rateLimitService.TrackMessageAsync(ValidUserId, messageContent);
+            }));
+        }
+
+        await Task.WhenAll(tasks);
+
+        // Assert - Verify all operations were called the expected number of times
+        _mockRateLimitRepository.Verify(x => x.IsRateLimitedAsync(ValidUserId), Times.Exactly(operationCount));
+        _mockRateLimitRepository.Verify(x => x.ConsumeTokenAsync(ValidUserId), Times.Exactly(operationCount));
+        _mockRateLimitRepository.Verify(x => x.IsDuplicateMessageAsync(ValidUserId, It.IsAny<string>(), DefaultDuplicateThreshold), Times.Exactly(operationCount));
+        _mockRateLimitRepository.Verify(x => x.IncrementDuplicateCountAsync(ValidUserId, It.IsAny<string>()), Times.Exactly(operationCount));
+    }
+
+    #endregion
+}

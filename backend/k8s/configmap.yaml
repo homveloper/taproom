@@ -1,0 +1,48 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: taproom-config
+  namespace: taproom-prod
+data:
+  ASPNETCORE_ENVIRONMENT: "Production"
+  ASPNETCORE_URLS: "http://+:8080"
+  ConnectionStrings__Redis: "redis-service:6379"
+  Taproom__MaxConcurrentUsers: "200"
+  Taproom__MaxUsersPerChannel: "100"
+  Taproom__MessageRetentionDays: "30"
+  Taproom__RateLimiting__MessagesPerWindow: "5"
+  Taproom__RateLimiting__WindowSizeSeconds: "10"
+  Taproom__RateLimiting__DuplicatePreventionWindowSeconds: "60"
+  Taproom__RateLimiting__MaxDuplicateMessagesInWindow: "3"
+  Taproom__Security__EnableCorsRestrictions: "true"
+  Taproom__Security__RequireHttps: "false" # Handled by ingress
+  Taproom__Security__MaxRequestBodySize: "32768"
+  Taproom__Security__RequestTimeoutSeconds: "30"
+  Taproom__Performance__RedisCommandTimeoutSeconds: "5"
+  Taproom__Performance__RedisConnectTimeoutSeconds: "10"
+  Taproom__Performance__MaxConnectionsPerEndpoint: "10"
+  Taproom__Performance__MessageBatchSize: "100"
+  Taproom__Monitoring__EnableMetrics: "true"
+  Taproom__Monitoring__MetricsEndpoint: "/metrics"
+  Taproom__Monitoring__EnableDetailedHealthChecks: "true"
+  Taproom__Monitoring__HealthCheckTimeoutSeconds: "10"
+  redis.conf: |
+    port 6379
+    bind 0.0.0.0
+    protected-mode yes
+    maxmemory 512mb
+    maxmemory-policy allkeys-lru
+    save 900 1
+    save 300 10
+    save 60 10000
+    appendonly yes
+    appendfilename "appendonly.aof"
+    appendfsync everysec
+    stream-node-max-bytes 4096
+    stream-node-max-entries 100
+    timeout 300
+    tcp-keepalive 300
+    slowlog-log-slower-than 10000
+    slowlog-max-len 128
+    maxclients 1000
+    databases 1

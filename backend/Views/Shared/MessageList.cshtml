@@ -1,0 +1,139 @@
+<!-- Message List Component -->
+<div class="space-y-1" id="messages-list">
+
+    <!-- Load More Messages Button/Trigger -->
+    <div x-show="hasMoreHistory && messages.length > 0" class="text-center py-4">
+        <button
+            x-on:click="
+                isLoadingHistory = true;
+                // Implement load more history functionality
+                // This would call an API to load previous messages
+                setTimeout(() => {
+                    hasMoreHistory = false;
+                    isLoadingHistory = false;
+                }, 1000);
+            "
+            x-show="!isLoadingHistory"
+            class="btn btn-ghost text-sm text-slate-400 hover:text-slate-200">
+            이전 메시지 불러오기
+        </button>
+        <div x-show="isLoadingHistory" class="flex items-center justify-center space-x-2 text-slate-400">
+            <div class="loading-spinner w-4 h-4"></div>
+            <span class="text-sm">메시지 불러오는 중...</span>
+        </div>
+    </div>
+
+    <!-- Messages List -->
+    <template x-for="(message, index) in messages" :key="message.id">
+        <div class="message-item" :class="{
+            'message-system': message.type === 'system',
+            'message-user': message.type === 'user'
+        }">
+            <!-- User Message -->
+            <div x-show="message.type === 'user'" class="message-content group">
+                <!-- Avatar -->
+                <div class="message-avatar">
+                    <div class="avatar-circle" :class="generateAvatar(message.nickname)">
+                        <span x-text="message.nickname.charAt(0).toUpperCase()"></span>
+                    </div>
+                </div>
+
+                <!-- Message Content -->
+                <div class="message-body">
+                    <!-- Header -->
+                    <div class="message-header">
+                        <span class="nickname" x-text="message.nickname"></span>
+                        <span class="timestamp" x-text="formatTime(message.timestamp)"></span>
+                        <span class="relative-time opacity-0 group-hover:opacity-100 transition-opacity"
+                              x-text="formatRelativeTime(message.timestamp)"></span>
+                    </div>
+
+                    <!-- Content -->
+                    <div class="message-text" x-text="message.content"></div>
+                </div>
+            </div>
+
+            <!-- System Message -->
+            <div x-show="message.type === 'system'" class="system-message">
+                <div class="system-content">
+                    <div class="system-icon">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                  d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                        </svg>
+                    </div>
+                    <span x-text="message.content"></span>
+                    <span class="timestamp" x-text="formatTime(message.timestamp)"></span>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <!-- Welcome Message when no messages -->
+    <div x-show="!hasMoreHistory && messages.length === 0" class="welcome-message text-center py-12">
+        <div class="mb-4">
+            <div class="mx-auto w-16 h-16 bg-gradient-to-r from-indigo-500 to-purple-600 rounded-2xl flex items-center justify-center mb-4">
+                <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                          d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path>
+                </svg>
+            </div>
+            <h3 class="text-lg font-semibold text-slate-300 mb-2">대화를 시작해보세요!</h3>
+            <p class="text-slate-500" x-text="'#' + currentChannel + ' 채널에 첫 번째 메시지를 보내보세요.'"></p>
+        </div>
+    </div>
+
+    <!-- Empty state with loading -->
+    <div x-show="!hasMoreHistory && messages.length > 0" class="text-center py-4">
+        <p class="text-xs text-slate-500">더 이상 불러올 메시지가 없습니다.</p>
+    </div>
+
+    <!-- Scroll anchor for auto-scroll -->
+    <div id="messages-bottom"></div>
+</div>
+
+<script>
+// Helper function to get the first message ID for pagination
+window.getFirstMessageId = function() {
+    const messagesEl = document.querySelector('#messages-list');
+    if (messagesEl && messagesEl._x_dataStack) {
+        const data = messagesEl._x_dataStack[0];
+        if (data.messages && data.messages.length > 0) {
+            return data.messages[0].id;
+        }
+    }
+    return null;
+}
+
+// Message list scroll behavior
+document.addEventListener('DOMContentLoaded', () => {
+    const setupScrollObserver = () => {
+        const container = document.querySelector('#messages-list');
+        if (container) {
+            let isNearTop = false;
+
+            container.addEventListener('scroll', () => {
+                const scrollTop = container.scrollTop;
+                const threshold = 100;
+
+                // Get Alpine.js data from chatApp
+                const chatApp = Alpine.$data(document.body);
+
+                if (scrollTop <= threshold && !isNearTop && chatApp.hasMoreHistory && !chatApp.isLoadingHistory) {
+                    isNearTop = true;
+                    // Trigger load more manually if intersection observer doesn't fire
+                    const trigger = document.querySelector('#load-more-trigger');
+                    if (trigger) {
+                        htmx.trigger(trigger, 'intersect');
+                    }
+                } else if (scrollTop > threshold) {
+                    isNearTop = false;
+                }
+            });
+        }
+    };
+
+    // Set up when Alpine is ready
+    document.addEventListener('alpine:initialized', setupScrollObserver);
+});
+</script>

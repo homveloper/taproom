@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ko" class="theme-dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>@ViewData["Title"] - Taproom</title>
+
+    <!-- Preconnect for performance -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+    <!-- Inter font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS -->
+    <link href="~/css/app.css" rel="stylesheet">
+
+    <!-- HTMX -->
+    <script src="https://unpkg.com/htmx.org@1.9.6"></script>
+    <script src="https://unpkg.com/htmx.org/dist/ext/sse.js"></script>
+
+    <!-- Alpine.js -->
+    <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+
+    <!-- App JavaScript -->
+    <script src="~/js/app.js"></script>
+
+    <!-- HTMX Integration Script -->
+    <script>
+        // HTMX and Alpine.js integration
+        document.addEventListener('DOMContentLoaded', function() {
+            // Configure HTMX
+            htmx.config.globalViewTransitions = true;
+            htmx.config.refreshOnHistoryMiss = true;
+
+            // Handle HTMX errors
+            document.body.addEventListener('htmx:responseError', function(evt) {
+                const alpineData = Alpine.$data(document.body);
+                if (alpineData && alpineData.showNotificationMessage) {
+                    alpineData.showNotificationMessage('요청 처리 중 오류가 발생했습니다.', 'error');
+                }
+            });
+
+            // Handle network errors
+            document.body.addEventListener('htmx:sendError', function(evt) {
+                const alpineData = Alpine.$data(document.body);
+                if (alpineData && alpineData.showNotificationMessage) {
+                    alpineData.showNotificationMessage('네트워크 연결을 확인해주세요.', 'error');
+                }
+            });
+        });
+    </script>
+
+    <style>
+        [x-cloak] { display: none !important; }
+    </style>
+
+    @await RenderSectionAsync("Styles", required: false)
+</head>
+<body class="antialiased">
+    @RenderBody()
+
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

@@ -1,0 +1,242 @@
+@page
+@model Taproom.Pages.SetupModel
+@{
+    ViewData["Title"] = "Welcome to Taproom";
+}
+
+@section Styles {
+    <style>
+        [x-cloak] { display: none !important; }
+        body {
+            background: linear-gradient(to bottom right, #0f172a, #1e293b, #312e81) !important;
+        }
+    </style>
+}
+
+<!-- Fallback content for when Alpine.js doesn't load -->
+<div class="min-h-screen flex items-center justify-center p-4" style="display: block;">
+    <div class="max-w-md w-full bg-slate-800 rounded-xl shadow-2xl border border-slate-700 p-8 text-center">
+        <h1 class="text-3xl font-bold text-white mb-3">Taproom</h1>
+        <p class="text-slate-400 mb-4">Loading...</p>
+        <p class="text-xs text-slate-500">JavaScript를 활성화해주세요.</p>
+    </div>
+</div>
+
+<div class="min-h-screen flex items-center justify-center p-4">
+    <div class="max-w-md w-full bg-slate-800 rounded-xl shadow-2xl border border-slate-700"
+         x-data="{
+             nickname: '',
+             errorMessage: '',
+             hasExistingSession: false,
+             isSubmitting: false,
+             validationState: { isValid: null, message: '' },
+
+             init() {
+                 // Check for existing session in localStorage
+                 const sessionId = localStorage.getItem('taproom-session-id');
+                 const nickname = localStorage.getItem('taproom-nickname');
+
+                 if (sessionId && nickname) {
+                     this.hasExistingSession = true;
+                     // Auto-redirect to chat if session exists
+                     window.location.href = '/Chat';
+                     return;
+                 }
+
+                 // Focus nickname input
+                 this.$nextTick(() => document.getElementById('nickname')?.focus());
+             }
+         }"
+         x-init="init()"
+         x-cloak>
+
+        <!-- Header -->
+        <div class="px-8 py-8 text-center border-b border-slate-700">
+            <div class="mx-auto w-20 h-20 bg-gradient-to-r from-indigo-500 to-purple-600 rounded-2xl flex items-center justify-center mb-6 animate-glow">
+                <svg class="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/>
+                </svg>
+            </div>
+            <h1 class="text-3xl font-bold text-gradient mb-3">Taproom에 오신 것을 환영합니다</h1>
+            <p class="text-slate-400">닉네임을 선택하여 시작하세요</p>
+        </div>
+
+        <!-- Setup Form -->
+        <div class="px-8 py-8">
+            <form x-on:submit.prevent="
+                     if (validationState.isValid && !isSubmitting && nickname.trim().length > 0) {
+                         errorMessage = '';
+                         isSubmitting = true;
+
+                         fetch('/api/auth/session', {
+                             method: 'POST',
+                             headers: {
+                                 'Content-Type': 'application/json',
+                             },
+                             body: JSON.stringify({ nickname: nickname.trim() })
+                         })
+                         .then(response => response.json().then(data => ({ status: response.status, body: data })))
+                         .then(({ status, body }) => {
+                             if (status === 200 || status === 201) {
+                                 localStorage.setItem('taproom-nickname', body.nickname);
+                                 localStorage.setItem('taproom-session-id', body.sessionId);
+                                 window.location.href = '/Chat';
+                             } else {
+                                 errorMessage = body.error || '세션 생성에 실패했습니다.';
+                             }
+                         })
+                         .catch(error => {
+                             errorMessage = '네트워크 오류가 발생했습니다.';
+                         })
+                         .finally(() => {
+                             isSubmitting = false;
+                         });
+                     }
+                 ">
+
+                <!-- Nickname Input -->
+                <div class="form-group">
+                    <label for="nickname" class="form-label">
+                        닉네임
+                    </label>
+                    <input type="text"
+                           id="nickname"
+                           name="nickname"
+                           x-model="nickname"
+                           @@input="
+                               const trimmed = nickname.trim();
+                               if (!trimmed) {
+                                   validationState = { isValid: null, message: '' };
+                               } else if (trimmed.length < 2) {
+                                   validationState = { isValid: false, message: '닉네임은 2글자 이상이어야 합니다.' };
+                               } else if (trimmed.length > 20) {
+                                   validationState = { isValid: false, message: '닉네임은 20글자 이하여야 합니다.' };
+                               } else if (!/^[a-zA-Z0-9가-힣\s_-]+$/.test(trimmed)) {
+                                   validationState = { isValid: false, message: '한글, 영문, 숫자, 공백, -, _만 사용 가능합니다.' };
+                               } else {
+                                   validationState = { isValid: true, message: '사용 가능한 닉네임입니다!' };
+                               }
+                           "
+                           maxlength="20"
+                           required
+                           class="form-input"
+                           :class="{
+                               'error': validationState.isValid === false,
+                               'success': validationState.isValid === true
+                           }"
+                           placeholder="닉네임을 입력하세요...">
+
+                    <!-- Validation Messages -->
+                    <div x-show="validationState.message" class="mt-2">
+                        <p x-text="validationState.message"
+                           :class="validationState.isValid ? 'form-success' : 'form-error'"
+                           class="text-sm"></p>
+                    </div>
+
+                    <!-- Character Counter -->
+                    <div class="flex justify-between mt-2 text-xs">
+                        <span class="form-help">한글, 영문, 숫자, 공백, 하이픈, 언더스코어만 사용</span>
+                        <span :class="nickname.length > 18 ? 'text-red-400' : 'text-slate-500'">
+                            <span x-text="nickname.length">0</span>/20
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Error Display -->
+                <div x-show="errorMessage"
+                     x-transition
+                     class="form-group">
+                    <div class="bg-red-900 bg-opacity-20 border border-red-500 rounded-lg p-4">
+                        <div class="flex items-center space-x-3">
+                            <svg class="w-5 h-5 text-red-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z"/>
+                            </svg>
+                            <p x-text="errorMessage" class="text-red-300 text-sm"></p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Submit Button -->
+                <button type="submit"
+                        :disabled="!validationState.isValid || isSubmitting || !nickname.trim()"
+                        class="btn btn-primary w-full btn-lg"
+                        :class="{
+                            'opacity-50 cursor-not-allowed': !validationState.isValid || isSubmitting || !nickname.trim()
+                        }">
+                    <span x-show="isSubmitting" class="flex items-center justify-center">
+                        <div class="loading-spinner w-5 h-5 mr-3"></div>
+                        세션을 생성하는 중...
+                    </span>
+                    <span x-show="!isSubmitting" class="flex items-center justify-center">
+                        <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8l4 4m0 0l-4 4m4-4H3"/>
+                        </svg>
+                        Taproom 입장하기
+                    </span>
+                </button>
+            </form>
+        </div>
+
+        <!-- Features Preview -->
+        <div class="px-8 py-6 border-t border-slate-700 bg-slate-800/50 rounded-b-xl">
+            <h3 class="text-sm font-semibold text-slate-300 mb-4">주요 기능:</h3>
+            <div class="grid grid-cols-2 gap-3">
+                <div class="flex items-center space-x-2 text-sm text-slate-400">
+                    <svg class="w-4 h-4 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                    </svg>
+                    <span>실시간 메시징</span>
+                </div>
+                <div class="flex items-center space-x-2 text-sm text-slate-400">
+                    <svg class="w-4 h-4 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                    </svg>
+                    <span>다중 채널</span>
+                </div>
+                <div class="flex items-center space-x-2 text-sm text-slate-400">
+                    <svg class="w-4 h-4 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                    </svg>
+                    <span>메시지 히스토리</span>
+                </div>
+                <div class="flex items-center space-x-2 text-sm text-slate-400">
+                    <svg class="w-4 h-4 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                    </svg>
+                    <span>간편한 UI</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Existing Session Notice -->
+        <div x-show="hasExistingSession"
+             x-transition
+             class="px-8 py-4 bg-indigo-900/20 border-t border-indigo-500 rounded-b-xl">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center space-x-3">
+                    <svg class="w-5 h-5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                    <div>
+                        <p class="text-indigo-300 text-sm font-medium">기존 세션이 발견되었습니다</p>
+                        <p class="text-indigo-400 text-xs">바로 채팅을 계속할 수 있습니다</p>
+                    </div>
+                </div>
+                <button type="button"
+                        @@click="window.location.href = '/chat'"
+                        class="btn btn-primary btn-sm">
+                    채팅 계속하기
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Background Animation -->
+<div class="fixed inset-0 -z-10 overflow-hidden">
+    <div class="absolute -inset-10 opacity-50">
+        <div class="absolute top-1/4 left-1/4 w-96 h-96 bg-indigo-500 rounded-full mix-blend-multiply filter blur-xl animate-pulse-slow"></div>
+        <div class="absolute top-3/4 right-1/4 w-96 h-96 bg-purple-500 rounded-full mix-blend-multiply filter blur-xl animate-pulse-slow" style="animation-delay: 1s;"></div>
+        <div class="absolute bottom-1/4 left-1/3 w-96 h-96 bg-pink-500 rounded-full mix-blend-multiply filter blur-xl animate-pulse-slow" style="animation-delay: 2s;"></div>
+    </div>
+</div>

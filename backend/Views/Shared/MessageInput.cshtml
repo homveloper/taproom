@@ -1,0 +1,145 @@
+<!-- Message Input Component -->
+<div class="relative">
+    <!-- Rate Limit Warning -->
+    <div x-show="sendingMessage && !isConnected"
+         x-transition
+         class="notification error mb-3">
+        <div class="flex items-center space-x-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z"/>
+            </svg>
+            <span>연결이 끊어졌습니다. 메시지를 보낼 수 없습니다.</span>
+        </div>
+    </div>
+
+    <!-- Message Input Form -->
+    <form @@submit.prevent="sendMessage()"
+          hx-post="/api/messages"
+          hx-target="#messages-list"
+          hx-swap="beforeend"
+          @* hx-on::before-request="
+              // Set channel ID and session headers
+              event.detail.xhr.setRequestHeader('X-Session-Id', sessionId);
+              event.detail.xhr.setRequestHeader('X-Channel-Id', currentChannel);
+          " *@
+          hx-on::after-request="
+              // Handle response
+              if (event.detail.xhr.status === 201) {
+                  messageInput = '';
+                  handleInput(); // Reset textarea height
+                  scrollToBottom();
+              } else if (event.detail.xhr.status === 429) {
+                  const error = JSON.parse(event.detail.xhr.responseText);
+                  showNotificationMessage(error.message || 'Rate limit exceeded', 'error');
+              } else if (event.detail.xhr.status >= 400) {
+                  const error = JSON.parse(event.detail.xhr.responseText);
+                  showNotificationMessage(error.message || 'Failed to send message', 'error');
+              }
+              sendingMessage = false;
+          "
+          class="relative">
+        <div class="flex items-end space-x-3">
+            <!-- Text Input -->
+            <div class="flex-1 relative">
+                <textarea name="content"
+                         x-model="messageInput"
+                         @@keydown.enter.exact="!$event.shiftKey && sendMessage()"
+                         @@keydown.escape="clearInput()"
+                         @@input="handleInput()"
+                         :placeholder="isConnected ? '메시지를 입력하세요...' : '연결 중...'"
+                         :disabled="!isConnected || sendingMessage"
+                         rows="1"
+                         maxlength="500"
+                         required
+                         class="chat-input"
+                         style="min-height: 48px; max-height: 200px; resize: none;"
+                         x-ref="messageTextarea"></textarea>
+
+                <!-- Hidden fields for HTMX -->
+                <input type="hidden" name="channelId" :value="currentChannel">
+                <input type="hidden" name="sessionId" :value="sessionId">
+
+                <!-- Character Counter -->
+                <div class="absolute bottom-2 right-2 text-xs transition-colors"
+                     :class="messageInput.length > 450 ? 'text-red-400' : 'text-slate-400'">
+                    <span x-text="messageInput.length">0</span>/500
+                </div>
+            </div>
+
+            <!-- Send Button -->
+            <button type="submit"
+                    :disabled="!canSendMessage || sendingMessage"
+                    class="chat-send-button"
+                    :class="canSendMessage && !sendingMessage ? 'enabled' : 'disabled'"
+                    :title="!isConnected ? '연결 중...' : !canSendMessage ? '메시지를 입력하세요' : '메시지 보내기'">
+                <!-- Loading Spinner -->
+                <div x-show="sendingMessage" class="loading-spinner w-5 h-5"></div>
+                <!-- Send Icon -->
+                <svg x-show="!sendingMessage" class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/>
+                </svg>
+            </button>
+        </div>
+
+        <!-- Message Shortcuts/Help -->
+        <div x-show="messageInput.startsWith('/')"
+             x-transition
+             class="absolute bottom-full left-0 right-0 mb-2 bg-slate-800 border border-slate-700 rounded-lg shadow-xl z-10">
+            <div class="p-3">
+                <div class="text-xs text-slate-400 mb-2">빠른 명령어:</div>
+                <div class="space-y-1">
+                    <button type="button"
+                            @@click="insertShortcut('/shrug')"
+                            class="block w-full text-left px-2 py-1 text-sm hover:bg-slate-700 rounded transition-colors">
+                        <span class="text-indigo-400">/shrug</span> - <span class="text-slate-300">¯\_(ツ)_/¯</span>
+                    </button>
+                    <button type="button"
+                            @@click="insertShortcut('/tableflip')"
+                            class="block w-full text-left px-2 py-1 text-sm hover:bg-slate-700 rounded transition-colors">
+                        <span class="text-indigo-400">/tableflip</span> - <span class="text-slate-300">(╯°□°）╯︵ ┻━┻</span>
+                    </button>
+                    <button type="button"
+                            @@click="insertShortcut('/unflip')"
+                            class="block w-full text-left px-2 py-1 text-sm hover:bg-slate-700 rounded transition-colors">
+                        <span class="text-indigo-400">/unflip</span> - <span class="text-slate-300">┬─┬ ノ( ゜-゜ノ)</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </form>
+
+    <!-- Typing Indicators (future feature) -->
+    <div x-show="isTyping" x-transition class="mt-2">
+        <div class="flex items-center space-x-2 text-xs text-slate-400">
+            <div class="flex space-x-1">
+                <div class="w-1 h-1 bg-slate-500 rounded-full animate-typing"></div>
+                <div class="w-1 h-1 bg-slate-500 rounded-full animate-typing" style="animation-delay: 0.2s;"></div>
+                <div class="w-1 h-1 bg-slate-500 rounded-full animate-typing" style="animation-delay: 0.4s;"></div>
+            </div>
+            <span>누군가 입력하고 있습니다...</span>
+        </div>
+    </div>
+
+    <!-- Connection Status -->
+    <div class="flex items-center justify-between mt-2 text-xs text-slate-500">
+        <div class="flex items-center space-x-2">
+            <div class="activity-indicator" :class="{ 'online': isConnected }"></div>
+            <span x-text="isConnected ? '연결됨' : '연결 중...'">연결 중...</span>
+        </div>
+        <div class="flex items-center space-x-1">
+            <span>Enter로 전송</span>
+            <span class="text-slate-600">•</span>
+            <span>Shift+Enter로 줄바꿈</span>
+        </div>
+    </div>
+</div>
+
+<script>
+// Global function to focus message input from other components
+window.focusMessageInput = function() {
+    const textarea = document.querySelector('textarea[name="messageInput"]');
+    if (textarea) {
+        textarea.focus();
+    }
+};
+</script>

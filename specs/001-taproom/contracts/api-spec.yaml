@@ -1,0 +1,387 @@
+openapi: 3.0.3
+info:
+  title: Taproom Chat API
+  description: Real-time channel-based chat service API
+  version: 1.0.0
+  contact:
+    name: Taproom API Support
+
+servers:
+  - url: https://localhost:5001
+    description: Development server
+
+paths:
+  /api/messages:
+    post:
+      summary: Send a message to a channel
+      operationId: sendMessage
+      tags:
+        - Messages
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+      responses:
+        '201':
+          description: Message sent successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          description: Invalid message content or rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: User session not found or invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/messages/{channelId}:
+    get:
+      summary: Get message history for a channel
+      operationId: getMessageHistory
+      tags:
+        - Messages
+      parameters:
+        - name: channelId
+          in: path
+          required: true
+          schema:
+            type: string
+            example: "general"
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            example: "1672531200000-0"
+          description: Stream ID for pagination
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: Message history retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageHistoryResponse'
+        '404':
+          description: Channel not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/channels:
+    get:
+      summary: List all available channels
+      operationId: listChannels
+      tags:
+        - Channels
+      responses:
+        '200':
+          description: Channels retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelListResponse'
+
+  /api/channels/join:
+    post:
+      summary: Join or create a channel
+      operationId: joinChannel
+      tags:
+        - Channels
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinChannelRequest'
+      responses:
+        '200':
+          description: Successfully joined existing channel
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelJoinResponse'
+        '201':
+          description: Successfully created and joined new channel
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelJoinResponse'
+        '400':
+          description: Invalid channel name
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/channels/{channelId}/leave:
+    delete:
+      summary: Leave a channel
+      operationId: leaveChannel
+      tags:
+        - Channels
+      parameters:
+        - name: channelId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Successfully left channel
+        '404':
+          description: Channel not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/stream/channel/{channelId}:
+    get:
+      summary: SSE stream for real-time channel messages
+      operationId: subscribeToChannel
+      tags:
+        - Streaming
+      parameters:
+        - name: channelId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: lastEventId
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Last received message ID for reconnection
+      responses:
+        '200':
+          description: SSE stream established
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: Server-sent events in JSON-RPC 2.0 format
+        '404':
+          description: Channel not found
+
+  /api/auth/session:
+    post:
+      summary: Create or restore user session
+      operationId: createSession
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionRequest'
+      responses:
+        '200':
+          description: Session created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '400':
+          description: Invalid nickname
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  schemas:
+    SendMessageRequest:
+      type: object
+      required:
+        - channelId
+        - content
+      properties:
+        channelId:
+          type: string
+          example: "general"
+          minLength: 1
+          maxLength: 50
+        content:
+          type: string
+          example: "Hello everyone!"
+          minLength: 1
+          maxLength: 500
+
+    MessageResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "1672531200000-0"
+        channelId:
+          type: string
+          example: "general"
+        userId:
+          type: string
+          example: "session-abc123"
+        nickname:
+          type: string
+          example: "JohnDoe"
+        content:
+          type: string
+          example: "Hello everyone!"
+        type:
+          type: string
+          enum: [User, System]
+          example: "User"
+        timestamp:
+          type: string
+          format: date-time
+          example: "2023-01-01T12:00:00Z"
+
+    MessageHistoryResponse:
+      type: object
+      properties:
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/MessageResponse'
+        hasMore:
+          type: boolean
+          example: true
+        nextCursor:
+          type: string
+          example: "1672531100000-0"
+          nullable: true
+
+    JoinChannelRequest:
+      type: object
+      required:
+        - channelName
+      properties:
+        channelName:
+          type: string
+          example: "general"
+          minLength: 1
+          maxLength: 50
+          pattern: '^[a-zA-Z0-9\s]+$'
+
+    ChannelJoinResponse:
+      type: object
+      properties:
+        channel:
+          $ref: '#/components/schemas/ChannelInfo'
+        recentMessages:
+          type: array
+          items:
+            $ref: '#/components/schemas/MessageResponse'
+        userCount:
+          type: integer
+          example: 5
+
+    ChannelListResponse:
+      type: object
+      properties:
+        channels:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChannelInfo'
+
+    ChannelInfo:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "general"
+        name:
+          type: string
+          example: "general"
+        description:
+          type: string
+          example: "General discussion"
+          nullable: true
+        userCount:
+          type: integer
+          example: 5
+        lastActivityAt:
+          type: string
+          format: date-time
+          example: "2023-01-01T12:00:00Z"
+        isActive:
+          type: boolean
+          example: true
+          description: Whether current user is in this channel
+
+    SessionRequest:
+      type: object
+      required:
+        - nickname
+      properties:
+        nickname:
+          type: string
+          example: "JohnDoe"
+          minLength: 1
+          maxLength: 50
+          pattern: '^[a-zA-Z0-9\s]+$'
+
+    SessionResponse:
+      type: object
+      properties:
+        sessionId:
+          type: string
+          example: "session-abc123"
+        nickname:
+          type: string
+          example: "JohnDoe"
+        currentChannelId:
+          type: string
+          example: "general"
+          nullable: true
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          example: "Invalid message content"
+        code:
+          type: string
+          example: "VALIDATION_ERROR"
+        details:
+          type: object
+          additionalProperties: true
+          nullable: true
+
+  securitySchemes:
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: TaproomSession
+
+security:
+  - SessionCookie: []
+
+tags:
+  - name: Messages
+    description: Message sending and history operations
+  - name: Channels
+    description: Channel management operations
+  - name: Streaming
+    description: Real-time message streaming
+  - name: Authentication
+    description: User session management

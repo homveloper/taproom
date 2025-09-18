@@ -1,0 +1,200 @@
+@{
+    ViewBag.Title = "Taproom Chat";
+}
+
+<!DOCTYPE html>
+<html lang="ko" class="theme-dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>@ViewBag.Title</title>
+
+    <!-- Preconnect for performance -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+    <!-- Inter font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS -->
+    <link href="~/css/app.css" rel="stylesheet">
+
+    <!-- HTMX -->
+    <script src="https://unpkg.com/htmx.org@1.9.6"></script>
+    <script src="https://unpkg.com/htmx.org/dist/ext/sse.js"></script>
+
+    <!-- Alpine.js -->
+    <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+
+    <!-- App JavaScript -->
+    <script type="module" src="~/js/app.js"></script>
+
+    <!-- HTMX Integration Script -->
+    <script>
+        // HTMX and Alpine.js integration
+        document.addEventListener('DOMContentLoaded', function() {
+            // Configure HTMX
+            htmx.config.globalViewTransitions = true;
+            htmx.config.refreshOnHistoryMiss = true;
+
+            // Handle HTMX errors
+            document.body.addEventListener('htmx:responseError', function(evt) {
+                const alpineData = Alpine.$data(document.body);
+                if (alpineData && alpineData.showNotificationMessage) {
+                    alpineData.showNotificationMessage('요청 처리 중 오류가 발생했습니다.', 'error');
+                }
+            });
+
+            // Handle network errors
+            document.body.addEventListener('htmx:sendError', function(evt) {
+                const alpineData = Alpine.$data(document.body);
+                if (alpineData && alpineData.showNotificationMessage) {
+                    alpineData.showNotificationMessage('네트워크 연결을 확인해주세요.', 'error');
+                }
+            });
+        });
+    </script>
+
+    <style>
+        [x-cloak] { display: none !important; }
+    </style>
+</head>
+<body class="antialiased" x-data="chatApp" x-init="init()" x-cloak>
+    <!-- Main Chat Container -->
+    <div class="chat-container">
+        <!-- Desktop Sidebar -->
+        <div class="chat-sidebar hidden lg:flex flex-col">
+            <div class="flex-1">
+                @await Html.PartialAsync("~/src/components/ChannelList.cshtml")
+            </div>
+        </div>
+
+        <!-- Mobile Sidebar Overlay -->
+        <div x-show="sidebarOpen"
+             x-transition.opacity
+             class="lg:hidden fixed inset-0 bg-black bg-opacity-50 z-40"
+             @@click="sidebarOpen = false">
+        </div>
+
+        <!-- Mobile Sidebar -->
+        <div class="chat-sidebar-mobile"
+             :class="{ 'open': sidebarOpen }"
+             x-show="sidebarOpen"
+             x-transition:enter="transition ease-out duration-300"
+             x-transition:enter-start="transform -translate-x-full"
+             x-transition:enter-end="transform translate-x-0"
+             x-transition:leave="transition ease-in duration-200"
+             x-transition:leave-start="transform translate-x-0"
+             x-transition:leave-end="transform -translate-x-full">
+            <div class="flex-1 flex flex-col h-full">
+                @await Html.PartialAsync("~/src/components/ChannelList.cshtml")
+            </div>
+        </div>
+
+        <!-- Main Chat Area -->
+        <div class="chat-main">
+            <!-- Chat Header -->
+            <div class="chat-header">
+                <div class="flex items-center space-x-3">
+                    <!-- Mobile Menu Button -->
+                    <button @@click="sidebarOpen = !sidebarOpen"
+                            class="lg:hidden btn btn-ghost p-2"
+                            aria-label="채널 목록 토글">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
+                        </svg>
+                    </button>
+
+                    <!-- Channel Info -->
+                    <div class="flex items-center space-x-2">
+                        <span class="channel-hash">#</span>
+                        <span class="channel-title" x-text="currentChannel">general</span>
+                        <span class="channel-badge active">
+                            <span x-text="messages.length + ' 메시지'">0 메시지</span>
+                        </span>
+                        <!-- Connection Status Indicator -->
+                        <div class="activity-indicator" :class="{ 'online': isConnected }"></div>
+                    </div>
+                </div>
+
+                <!-- User Info -->
+                <div class="flex items-center space-x-3">
+                    <div class="flex items-center space-x-2">
+                        <div class="activity-indicator online" x-show="isConnected"></div>
+                        <div class="w-2 h-2 bg-yellow-500 rounded-full animate-pulse" x-show="isConnecting"></div>
+                        <div class="w-2 h-2 bg-red-500 rounded-full" x-show="!isConnected && !isConnecting"></div>
+                        <span class="text-sm text-slate-300" x-text="'@' + nickname">@@nickname</span>
+                    </div>
+                    <button class="btn btn-ghost p-2" title="설정" @@click="showNotificationMessage('설정 기능은 곧 추가됩니다.', 'info')">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Messages Container -->
+            <div class="chat-messages" id="messages-container">
+                @await Html.PartialAsync("~/src/components/MessageList.cshtml")
+            </div>
+
+            <!-- Message Input -->
+            <div class="chat-input-area">
+                @await Html.PartialAsync("~/src/components/MessageInput.cshtml")
+            </div>
+        </div>
+    </div>
+
+    <!-- Notifications -->
+    <div x-show="showNotification"
+         x-transition:enter="transition ease-out duration-300"
+         x-transition:enter-start="opacity-0 transform translate-y-2"
+         x-transition:enter-end="opacity-1 transform translate-y-0"
+         x-transition:leave="transition ease-in duration-200"
+         x-transition:leave-start="opacity-1 transform translate-y-0"
+         x-transition:leave-end="opacity-0 transform translate-y-2"
+         class="notification"
+         :class="{
+             'success': notificationType === 'success',
+             'error': notificationType === 'error',
+             'warning': notificationType === 'warning',
+             'info': notificationType === 'info'
+         }">
+        <div class="flex items-center space-x-2">
+            <!-- Success Icon -->
+            <svg x-show="notificationType === 'success'" class="w-5 h-5 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+            </svg>
+            <!-- Error Icon -->
+            <svg x-show="notificationType === 'error'" class="w-5 h-5 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+            </svg>
+            <!-- Warning Icon -->
+            <svg x-show="notificationType === 'warning'" class="w-5 h-5 text-yellow-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z"></path>
+            </svg>
+            <!-- Info Icon -->
+            <svg x-show="notificationType === 'info'" class="w-5 h-5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+            </svg>
+            <span class="text-sm font-medium" x-text="notificationMessage"></span>
+        </div>
+        <button @@click="showNotification = false" class="text-slate-400 hover:text-slate-200">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+            </svg>
+        </button>
+    </div>
+
+    <!-- Loading Overlay (for initial connection) -->
+    <div x-show="isConnecting && !isConnected"
+         x-transition
+         class="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50">
+        <div class="bg-slate-800 rounded-lg p-8 flex flex-col items-center space-y-4">
+            <div class="loading-spinner w-8 h-8"></div>
+            <p class="text-slate-300">채팅에 연결하는 중...</p>
+        </div>
+    </div>
+</body>
+</html>

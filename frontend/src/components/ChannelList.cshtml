@@ -1,0 +1,160 @@
+<!-- Channel List Component -->
+<div class="channel-list">
+    <!-- Header with Brand -->
+    <div class="p-4 border-b border-slate-700">
+        <div class="flex items-center justify-between mb-3">
+            <div class="flex items-center space-x-2">
+                <div class="w-8 h-8 bg-gradient-to-r from-indigo-500 to-purple-600 rounded-lg flex items-center justify-center">
+                    <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/>
+                    </svg>
+                </div>
+                <h1 class="text-xl font-bold text-gradient">Taproom</h1>
+            </div>
+            <!-- Close button for mobile -->
+            <button type="button"
+                    @@click="sidebarOpen = false"
+                    class="lg:hidden btn btn-ghost p-2">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+        </div>
+        <div class="flex items-center space-x-2">
+            <div class="w-2 h-2 rounded-full" :class="isConnected ? 'bg-green-500 animate-pulse' : 'bg-red-500'"></div>
+            <p class="text-sm text-slate-400" x-text="'Hello, ' + nickname">Hello, User</p>
+        </div>
+    </div>
+
+    <!-- Channels Section -->
+    <div class="p-4">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="text-sm font-semibold text-slate-300 uppercase tracking-wider">Channels</h3>
+            <button type="button"
+                    @@click="showNotificationMessage('새 채널 생성 기능은 곧 추가됩니다.', 'info')"
+                    class="btn btn-ghost p-2"
+                    title="새 채널 생성">
+                <svg class="w-5 h-5 text-slate-400 hover:text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/>
+                </svg>
+            </button>
+        </div>
+
+        <ul class="space-y-1">
+            <!-- Channels from Alpine.js state -->
+            <template x-for="channel in channels" :key="channel.id">
+                <li class="animate-fade-in">
+                    <button type="button"
+                            class="channel-item"
+                            :class="{ 'active': channel.id === currentChannel }"
+                            @@click="switchChannel(channel.id)"
+                            hx-post="/api/channels/join"
+                            hx-vals='js:{"channelId": channel.id}'
+                            hx-headers='js:{"X-Session-Id": sessionId}'
+                            hx-target="#messages-list"
+                            hx-swap="innerHTML"
+                            hx-on::before-request="
+                                // Leave current channel first if different
+                                if (currentChannel && currentChannel !== channel.id) {
+                                    htmx.ajax('DELETE', '/api/channels/' + currentChannel + '/leave', {
+                                        headers: {'X-Session-Id': sessionId}
+                                    });
+                                }
+                            "
+                            hx-on::after-request="
+                                if (event.detail.xhr.status === 200) {
+                                    currentChannel = channel.id;
+                                    updateChannelActiveState();
+                                    // Load messages for new channel
+                                    htmx.ajax('GET', '/api/messages/' + channel.id, {
+                                        target: '#messages-list',
+                                        swap: 'innerHTML',
+                                        headers: {'X-Session-Id': sessionId}
+                                    });
+                                    // Close mobile sidebar
+                                    if (window.innerWidth < 1024) sidebarOpen = false;
+                                    // Restart SSE connection for new channel
+                                    connectToChannel(channel.id);
+                                }
+                            "
+                            x-transition:enter="transition ease-out duration-200"
+                            x-transition:enter-start="opacity-0 transform -translate-y-2"
+                            x-transition:enter-end="opacity-1 transform translate-y-0">
+
+                        <div class="channel-name">
+                            <span class="channel-hash">#</span>
+                            <span class="channel-title" x-text="channel.name">general</span>
+                        </div>
+
+                        <div class="channel-meta">
+                            <span class="channel-badge"
+                                  :class="channel.id === currentChannel ? 'active' : 'default'"
+                                  x-text="channel.userCount || 0"
+                                  x-show="channel.userCount > 0">0</span>
+                            <span class="activity-indicator"
+                                  :class="{ 'online': channel.active }"
+                                  x-show="channel.active"></span>
+                        </div>
+                    </button>
+                </li>
+            </template>
+
+            <!-- Fallback if no channels loaded yet -->
+            <li x-show="channels.length === 0" class="animate-pulse">
+                <div class="channel-item">
+                    <div class="channel-name">
+                        <span class="channel-hash">#</span>
+                        <span class="channel-title bg-slate-600 h-4 w-16 rounded"></span>
+                    </div>
+                    <div class="channel-meta">
+                        <span class="w-2 h-2 bg-slate-600 rounded-full"></span>
+                    </div>
+                </div>
+            </li>
+        </ul>
+
+        <!-- Channel Actions -->
+        <div class="mt-6 pt-4 border-t border-slate-700">
+            <div class="flex items-center justify-between mb-2">
+                <div class="text-xs text-slate-400 uppercase tracking-wider">Direct Messages</div>
+                <button type="button"
+                        class="btn btn-ghost p-1"
+                        @@click="showNotificationMessage('다이렉트 메시지 기능은 곧 추가됩니다.', 'info')"
+                        title="다이렉트 메시지 시작">
+                    <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="text-sm text-slate-500 italic px-2 py-1">곧 출시됩니다...</div>
+        </div>
+    </div>
+
+    <!-- User Status Footer -->
+    <div class="mt-auto p-4 border-t border-slate-700">
+        <div class="flex items-center space-x-3 px-2 py-2 rounded-lg hover:bg-slate-700 transition-all duration-200 cursor-pointer"
+             @@click="showNotificationMessage('사용자 설정은 곧 추가됩니다.', 'info')">
+            <div class="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-medium"
+                 :class="generateAvatar(nickname)">
+                <span x-text="nickname ? nickname.charAt(0).toUpperCase() : 'U'">U</span>
+            </div>
+            <div class="flex-1 min-w-0">
+                <div class="flex items-center space-x-2">
+                    <span class="text-sm font-medium text-slate-200 truncate" x-text="nickname || 'User'">User</span>
+                    <div class="w-2 h-2 rounded-full transition-colors"
+                         :class="isConnected ? 'bg-green-500' : 'bg-red-500'"></div>
+                </div>
+                <div class="text-xs text-slate-400" x-text="isConnected ? 'Online' : 'Offline'">Online</div>
+            </div>
+            <button type="button"
+                    class="p-1 text-slate-400 hover:text-white rounded transition-colors"
+                    title="사용자 설정">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                </svg>
+            </button>
+        </div>
+    </div>
+</div>
+
